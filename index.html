@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Turkey Sling</title>
+  <style>
+    * { box-sizing: border-box; }
+    :html, body { height: 100%; }
+    body { margin: 0; overflow: hidden; background: #77c7e8; font-family: Arial Rounded MT Bold, Nunito, sans-serif; color: #fff; touch-action: none; }
+    #game { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .topbar { position:absolute; z-index:5; left:0; right:0; top:0; display:flex; align-items:flex-start; justify-content:space-between; padding:18px 24px; pointer-events:none; }
+    .brand { display:flex; align-items:center; gap:10px; text-shadow:0 3px 0 rgba(90,60,35,.25); }
+    .brand-mark { width:48px;height:48px;border-radius:50%; background:#fff4d6;border:3px solid #6a4a2a; display:grid;place-items:center;font-size:27px; box-shadow:0 4px 0 #b97b3e; }
+    .brand-text { font-size:23px; line-height:20px; font-weight:900; letter-spacing:.5px; }
+    .brand-text small { display:block;font-size:11px; letter-spacing:2px;margin-top:5px;color:#fff1b8; }
+    .hud { display:flex; gap:10px; pointer-events:auto; }
+    .pill { height:48px; min-width:92px; border:3px solid rgba(80,85,55,.35); border-radius:24px; background:rgba(255,255,255,.92); color:#4c3b28; box-shadow:0 5px 0 rgba(88,91,61,.2); display:flex; align-items:center; justify-content:center; gap:8px; font-weight:900; }
+    .pill button { border:0;background:transparent;color:#4c3b28;font-size:22px;cursor:pointer;width:42px;height:42px;font-weight:900; }
+    .pill.score { min-width:115px; font-size:19px; }
+    .pill.score span { color:#d95d36; }
+    #levelCard { position:absolute; z-index:6; left:50%; top:86px; transform:translateX(-50%); background:rgba(255,252,226,.95); color:#4e3d2b; border:3px solid #8ca95b; border-radius:18px; min-width:180px; text-align:center; padding:8px 18px 10px; box-shadow:0 6px 0 rgba(82,99,62,.18); font-weight:900; display:none; }
+    #levelCard b { color:#dc6039; font-size:20px; }
+    #toast { position:absolute; z-index:7; left:50%; top:44%; transform:translate(-50%,-50%) scale(.8); background:#fff8dc; color:#5a4228; border:4px solid #6b9b45; border-radius:24px; padding:18px 28px; text-align:center; box-shadow:0 12px 0 rgba(81,94,55,.18); font-size:28px; font-weight:950; opacity:0; pointer-events:none; transition:.25s; }
+    #toast.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
+    #toast small { display:block; margin-top:5px;font-size:13px;color:#897558; }
+    #overlay { position:absolute; z-index:8; inset:0; display:none; align-items:center; justify-content:center; background:rgba(71,107,91,.25); backdrop-filter:blur(3px); }
+    #modal { width:min(420px,calc(100vw - 32px)); border:5px solid #fff0b7; border-radius:28px; background:#5f9c49; box-shadow:0 14px 0 #3d7337,0 24px 40px rgba(0,0,0,.2); text-align:center; padding:24px; }
+    #modal h1 { margin:4px 0 6px;font-size:38px;text-shadow:0 4px 0 #3d7337; }
+    #modal p { margin:0 0 18px;font-weight:800;color:#ecf4ce; }
+    #modal button { border:3px solid #fff1bb;background:#ffc84c;color:#684222;border-radius:18px;padding:13px 22px;font-weight:950;font-size:18px;cursor:pointer;box-shadow:0 6px 0 #d88d29; }
+    #birds { position:absolute; z-index:5; left:20px; bottom:21px; display:flex; gap:7px; pointer-events:none; }
+    .bird-icon { width:38px;height:38px;border-radius:50%;background:#be4d35;border:3px solid #742f29;display:grid;place-items:center;font-size:20px;box-shadow:0 3px 0 #7d3a27; }
+    .bird-icon.used { filter:grayscale(1);opacity:.35; }
+    @media(max-width:700px) { .topbar{padding:10px}.brand-text{display:none}.brand-mark{width:42px;height:42px}.pill{height:42px}.pill.score{min-width:92px}.topbar{align-items:flex-start}.hud{gap:6px}.pill.reset{min-width:42px}#birds{left:10px;bottom:10px}.bird-icon{width:32px;height:32px;font-size:17px} }
+  </style>
+</head>
+<body>
+  <div id="game">
+    <canvas id="canvas"></canvas>
+    <div class="topbar">
+      <div class="brand"><div class="brand-mark">🦃</div><div class="brand-text">TURKEY<small>SLING</small></div></div>
+      <div class="hud">
+        <div class="pill score">SCORE <span id="score">0</span></div>
+        <div class="pill reset"><button id="reset" title="Restart">↻</button></div>
+      </div>
+    </div>
+    <div id="levelCard">LEVEL <b id="levelNum">1</b> / 3</div>
+    <div id="birds"></div>
+    <div id="toast"></div>
+    <div id="overlay"><div id="modal"><h1 id="modalTitle">Feast!</h1><p id="modalText">All turkeys cleared</p><button id="nextBtn">Next Level</button></div></div>
+  </div>
+<script>
+(() => {
+const canvas=document.getElementById('canvas'),ctx=canvas.getContext('2d');
+let W,H,scale=1,level=1,score=0,shake=0,won=false,gameOver=false,drag=null,projectile=null,turnLocked=false,turnTimer=0;
+const ground=118, sling={x:145,y:0};
+let bodies=[], turkeys=[], particles=[], shots=0, maxShots=3;
+const colors={wood:'#9b6a3c',darkWood:'#65422c',red:'#b84b35',cream:'#fff1c2',green:'#66a94f'};
+function resize(){const dpr=Math.min(devicePixelRatio||1,2); W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);scale=Math.max(.72,Math.min(1.15,W/1100));sling.y=H-ground-132*scale;document.getElementById('levelCard').style.display=H>500?'block':'none';if(!bodies.length)setup(level);}
+function groundY(){return H-ground*scale}
+function setup(n){level=n;won=gameOver=false;turnLocked=false;drag=null;projectile=null;bodies=[];turkeys=[];particles=[];shots=0;document.getElementById('overlay').style.display='none';document.getElementById('levelNum').textContent=n; updateBirds();
+  const gy=groundY(), platformX=W>700?W*.71:W*.68;
+  if(n===1){ addTower(platformX,gy,3,0); turkeys.push(makeTurkey(platformX+68,gy-34)); turkeys.push(makeTurkey(platformX+118,gy-34)); }
+  if(n===2){ addTower(W*.58,gy,3,1); addTower(W*.78,gy,2,0); turkeys.push(makeTurkey(W*.58+55,gy-34));turkeys.push(makeTurkey(W*.78+55,gy-34));turkeys.push(makeTurkey(W*.78+55,gy-112)); }
+  if(n===3){ addTower(W*.55,gy,4,1); addTower(W*.73,gy,3,0); addTower(W*.88,gy,2,1); turkeys.push(makeTurkey(W*.55+55,gy-34));turkeys.push(makeTurkey(W*.73+55,gy-34));turkeys.push(makeTurkey(W*.88+55,gy-34)); }
+}
+function rect(x,y,w,h,kind='wood',vx=0,vy=0){const r={x,y,w:w*scale,h:h*scale,vx,vy,kind,angle:0,alive:true,spin:0};bodies.push(r);return r}
+function makeTurkey(x,y){return{x:x*scale,y,y:y*scale-vyFallback(),vx:0,vy:0,r:20*scale,alive:true,hit:false,angle:0}}
+const vyFallback=()=>0;
+function addTower(x,gy,count,style){for(let i=0;i<count;i++){const y=gy-(i*58+29)*scale;rect(x,y,25,58,'glass');rect(x+58*scale,y,25,58,'glass');rect(x+12*scale,y-34*scale,92*scale,18,'wood');}}
+function updateBirds(){const el=document.getElementById('birds');el.innerHTML='';for(let i=0;i<3;i++){const d=document.createElement('div');d.className='bird-icon'+(i>=birdsLeft()?' used':'');d.textContent='🦃';el.appendChild(d)}}
+function birdsLeft(){return Math.max(0, maxShots-shots)}
+function spawnBird(){if(turnLocked||won||gameOver)return; projectile={x:sling.x,y:sling.y,vx:0,vy:0,r:24*scale,angle:0,drag:false,alive:true};turnLocked=false;}
+function pointer(e){const p=e.touches?e.touches[0]:e,r=canvas.getBoundingRect?.();return{x:p.clientX,y:p.clientY}}
+function down(e){if(won||gameOver||turnLocked)return;if(projectile&&Math.hypot(pointer(e).x-projectile.x,pointer(e).y-projectile.y)<55*scale){drag={x:pointer(e).x,y:pointer(e).y};projectile.drag=true;canvas.setPointerCapture?.(e.pointerId)}}
+function move(e){if(!drag||!projectile)return;const p=pointer(e);let dx=p.x-sling.x,dy=p.y-sling.y,len=Math.hypot(dx,dy);const max=95*scale;if(len>max){dx=dx/len*max;dy=dy/len*max}projectile.x=sling.x+dx;projectile.y=sling.y+dy}
+function up(e){if(!drag||!projectile)return;const dx=sling.x-projectile.x,dy=sling.y-projectile.y;projectile.vx=dx*8.2;projectile.vy=dy*8.2;projectile.drag=false;drag=null;shots++;updateBirds();}
+canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
+canvas.addEventListener('touchstart',e=>e.preventPreventDefault?.(),{passive:false});
+function burst(x,y,n=12,c='#ffc54d'){for(let i=0;i<n;i++){particles.push({x,y,vx:(Math.random()-0.5)*8,vy:(Math.random()-.8)*8,life:1,c,size:3+Math.random()*5})}}
+function collision(){for(const b of bodies){if(!b.alive)continue;for(const t of turkeys){if(!t.alive)continue;if(projectile&&projectile.alive&&dist(projectile,t)<projectile.r+t.r){t.alive=false;t.hit=true;score+=300;burst(t.x,t.y,18,'#d9c18b');shake=8}}
+ if(projectile&&projectile.alive&&dist(projectile,b)<projectile.r+Math.max(b.w,b.h)*.35){b.alive=false;score+=50;burst(projectile.x,projectile.y,5,b.kind==='glass'?'#a9d8e8':'#deb16d');shake=4}}
+}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function update(){const gy=groundY();if(projectile&&!projectile.drag){projectile.vy+=.55;projectile.x+=projectile.vx*.016*60;projectile.vy;projectile.y+=projectile.vy*.016*60;projectile.angle+=projectile.vx*.003;if(projectile.x>W+100||projectile.y>H+100||Math.abs(projectile.vx)<.2&&projectile.y>gy-30){projectile.alive=false;turnLocked=true;turnTimer=70;}}
+ for(const b of bodies){if(!b.alive)continue;b.vy=(b.vy||0)+.5;b.y+=(b.vy||0)*.016*60;if(b.y+b.h/2>gy){b.y=gy-b.h/2;b.vy*=-.25;b.vx=(b.vx||0)*.9;b.angle+=b.spin*.02} }
+ for(const t of turkeys){if(!t.alive)continue;t.vy=(t.vy||0)+.5;t.y+=(t.vy||0)*.016*60;if(t.y+t.r>gy){t.y=gy-t.r;t.vy*=-.2}}
+ collision();
+ if(turnLocked&&turnTimer>0){turnTimer--;if(turnTimer===0&&!projectile?.alive){projectile=null;turnLocked=false;if(shots<maxShots&&!turkeys.every(t=>!t.alive))spawnBird();updateBirds()}}
+ if(!turkeys.some(t=>t.alive)&&!won){won=true;score+=500;document.getElementById('score').textContent=score;setTimeout(()=>showModal(level===3),900)}
+ if(projectile&&projectile.alive&&projectile.x<W*0.72){};
+ for(const p of particles){p.x+=p.vx;p.y+=p.vy;p.vy+=.25;p.life-=.025}particles=particles.filter(p=>p.life>0);shake*=.88;document.getElementById('score').textContent=score;
+}
+function showToast(text,sub=''){const el=document.getElementById('toast');el.innerHTML=text+(sub?'<small>'+sub+'</small>':'');el.classList.add('show');setTimeout(()=>el.classList.remove('show'),1400)}
+function showModal(final){const o=document.getElementById('overlay');document.getElementById('modalTitle').textContent=final?'Thanksgiving!':'Feast!';document.getElementById('modalText').textContent=final?'You cleared every turkey field':'Level '+level+' complete';document.getElementById('nextBtn').textContent=final?'Play Again':'Next Level';o.style.display='flex'}
+document.getElementById('reset').onclick=()=>setup(level);
+document.getElementById('nextBtn').onclick=()=>{if(level===3){level=1;score=0}else level++;setup(level)};
+function draw(){ctx.save();if(shake>1)ctx.translate((Math.random()-0.5)*shake,(Math.random()-0.5)*shake);
+ const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#74bfdf');sky.addColorStop(.7,'#b8dfdc');sky.addColorStop(1,'#eef0bd');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#fff';ctx.globalAlpha=.7;cloud(W*.16,H*.19,1);cloud(W*.55,H*.13,.8);cloud(W*.82,H*.25,.65);ctx.globalAlpha=1;
+ drawHills();ctx.fillStyle='#77a844';ctx.beginPath();ctx.moveTo(0,groundY()+18);ctx.quadraticCurveTo(W*.25,groundY()-15,W*.5,groundY()+10);ctx.quadraticCurveTo(W*.75,groundY()+25,W,groundY()-5);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();ctx.fillStyle='#a77d48';ctx.fillRect(0,groundY(),W,ground*scale);
+ ctx.fillStyle='#5f4e32';ctx.fillRect(0,groundY(),W,8*scale);
+ drawSling();for(const b of bodies)if(b.alive)drawBlock(b);for(const t of turkeys)if(t.alive)drawTurkey(t);if(projectile&&projectile.alive)drawBird(projectile);
+ for(const p of particles){ctx.globalAlpha=p.life;ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x,p.y,p.size,p.life*6,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+ ctx.restore();}
+function cloud(x,y,s){ctx.beginPath();ctx.arc(x,y,24*s,0,7);ctx.arc(x+28*s,y-8*s,30*s,0,7);ctx.arc(x+62*s,y,22*s,0,7);ctx.fillRect(x-4*s,y,W*.05,20*s)}
+function drawHills(){ctx.fillStyle='#91b96a';ctx.beginPath();ctx.moveTo(0,H-ground*scale);for(let x=0;x<=W;x+=160*scale){ctx.quadraticCurveTo(x+80*scale,H-ground*scale-100*scale,x+160*scale,H-ground*scale)}ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();ctx.fillStyle='#729d58';ctx.beginPath();ctx.moveTo(0,H-ground*scale);ctx.quadraticCurveTo(W*.25,H-ground*scale-55*scale,W*.5,H-ground*scale);ctx.quadraticCurveTo(W*.7,H-ground*scale-42*scale,W,H-ground*scale);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill()}
+function drawSling(){const x=sling.x,y=sling.y+20*scale;ctx.lineCap='round';ctx.strokeStyle='#65422c';ctx.lineWidth=18*scale;ctx.beginPath();ctx.moveTo(x-12*scale,y+90*scale);ctx.lineTo(x-5*scale,y-5*scale);ctx.stroke();ctx.strokeStyle='#80552f';ctx.lineWidth=11*scale;ctx.beginPath();ctx.moveTo(x-5*scale,y);ctx.lineTo(x+22*scale,y-38*scale);ctx.moveTo(x-5*scale,y);ctx.lineTo(x-28*scale,y-38*scale);ctx.stroke();if(projectile&&!projectile.drag){ctx.strokeStyle='#5f482e';ctx.lineWidth=5*scale;ctx.beginPath();ctx.moveTo(x-27*scale,y-35*scale);ctx.lineTo(projectile.x,projectile.y);ctx.moveTo(x+21*scale,y-35*scale);ctx.lineTo(projectile.x,projectile.y);ctx.stroke()} }
+function drawBlock(b){ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.angle);ctx.fillStyle=b.kind==='glass'?'#8dbfca':colors.wood;ctx.strokeStyle=b.kind==='glass'?'#607f84':colors.darkWood;ctx.lineWidth=3*scale;ctx.fillRect(-b.w/2,-b.h/2,b.w,b.h);ctx.strokeRect(-b.w/2,-b.h/2,b.w,b.h);if(b.kind==='wood'){ctx.beginPath();ctx.moveTo(-b.w*.35,0);ctx.lineTo(b.w*.35,0);ctx.stroke()}ctx.restore()}
+function drawTurkey(t){ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.angle);ctx.fillStyle='#6f3b28';ctx.beginPath();ctx.arc(-7*scale,-12*scale,19*scale,0,7);ctx.fill();ctx.fillStyle='#d69a58';ctx.beginPath();ctx.moveTo(-18*scale,-30*scale);ctx.quadraticCurveTo(-35*scale,-48*scale,-43*scale,-22*scale);ctx.quadraticCurveTo(-28*scale,-10*scale,-18*scale,-12*scale);ctx.fill();ctx.fillStyle='#6f3b28';ctx.beginPath();ctx.arc(-7*scale,0,20*scale,0,7);ctx.fill();ctx.fillStyle='#bfcf76';ctx.beginPath();ctx.ellipse(-8*scale,-29*scale,13*scale,8*scale,-.4,0,7);ctx.fill();ctx.fillStyle='#f1c4c0';ctx.beginPath();ctx.arc(6*scale,-31*scale,11*scale,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(10*scale,-34*scale,4*scale,0,7);ctx.fill();ctx.fillStyle='#333';ctx.beginPath();ctx.arc(11*scale,-34*scale,1.7*scale,0,7);ctx.fill();ctx.fillStyle='#f0b72e';ctx.beginPath();ctx.moveTo(17*scale,-29*scale);ctx.lineTo(30*scale,-25*scale);ctx.lineTo(17*scale,-20*scale);ctx.fill();ctx.restore()}
+function drawBird(b){ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.angle);ctx.fillStyle='#b34e32';ctx.strokeStyle='#682f29';ctx.lineWidth=3*scale;ctx.beginPath();ctx.arc(0,0,b.r,0,7);ctx.fill();ctx.stroke();ctx.fillStyle='#6f3b28';ctx.beginPath();ctx.moveTo(-15*scale,-18*scale);ctx.lineTo(-28*scale,-33*scale);ctx.lineTo(-7*scale,-22*scale);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(7*scale,-7*scale,6*scale,0,7);ctx.fill();ctx.fillStyle='#333';ctx.beginPath();ctx.arc(9*scale,-7*scale,2*scale,0,7);ctx.fill();ctx.fillStyle='#f0b72e';ctx.beginPath();ctx.moveTo(20*scale,-1*scale);ctx.lineTo(34*scale,5*scale);ctx.lineTo(18*scale,8*scale);ctx.fill();ctx.restore()}
+function loop(){update();draw();requestAnimationFrame(loop)}
+window.addEventListener('resize',resize);resize();loop();
+})();
+</script>
+</body>
+</html>
